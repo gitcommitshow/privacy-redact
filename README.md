@@ -56,6 +56,17 @@ redactDocument(text, ['email', 'phone']);
 console.log(TEXT_TYPES); // every category the default run checks
 ```
 
+For Hindi documents, build a detector that includes the `hi` pack. OCR then loads `eng+hin`, and Devanagari labels and digits are checked:
+
+```js
+import { createDetector } from 'privacy-redact';
+
+const detector = createDetector({ regions: ['IN'], languages: ['en', 'hi'] });
+const { text, findings, warnings } = detector.redactDocument(hindiFormText);
+```
+
+On the review element, set `languages="en hi"` (or the React `languages={['en', 'hi']}` prop). Hindi is opt-in so English-only hosts keep the smaller default OCR load.
+
 ### Images and PDFs (React)
 
 ```jsx
@@ -155,7 +166,7 @@ For images and PDFs, the scan also finds faces, barcodes, and QR codes. More bef
 privacy-redact is a safety net, not a guarantee. Review the preview before sharing.
 
 - Names, company names, signatures, logos, and license plates are not detected.
-- Detection is English-first. OCR uses the English model, and address rules are US, Canada, and UK oriented.
+- Detection defaults to English. Address rules cover US, Canada, UK, and India. For Hindi (Devanagari) documents, pass `languages: ['en', 'hi']` to `createDetector` or set `languages="en hi"` on the review element so OCR loads `eng+hin` and Hindi labels are checked.
 - OCR can miss tiny, low-contrast, rotated, or handwritten text. Small or heavily rotated faces can be missed too.
 - HEIC images cannot be decoded in browsers. Convert them to JPG or PNG first.
 - PDFs are limited to 60 pages and are exported as images.
