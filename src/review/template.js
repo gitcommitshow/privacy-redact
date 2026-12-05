@@ -10,8 +10,9 @@ export const reviewTemplate = `
     <div class="dz-sub">or <u>browse</u> · or paste with <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd></div>
     <div class="dz-formats">PNG · JPG · WebP · GIF · PDF</div>
   </label>
+  <ul id="landing-lang-prefs" class="lang-chips landing-langs" data-lang-prefs role="group" aria-label="Document languages"></ul>
   <div class="settings-cue">
-    <button id="btn-settings-landing" class="btn ghost sm" type="button">Choose fields to scan</button>
+    <button id="btn-settings-landing" class="btn ghost sm" type="button">Choose what to scan</button>
   </div>
   <div id="landing-error" class="error" role="alert" hidden></div>
 </div>
@@ -59,6 +60,8 @@ export const reviewTemplate = `
   </div>
 
   <aside class="panel">
+    <ul id="panel-lang-prefs" class="lang-chips panel-langs" data-lang-prefs role="group" aria-label="Document languages"></ul>
+
     <div class="card" id="scan-card">
       <div class="card-head"><h2 id="scan-title">Scanning…</h2><span id="scan-count" class="count-badge"></span></div>
       <ul id="steps" class="scan-steps"></ul>
@@ -67,21 +70,16 @@ export const reviewTemplate = `
     </div>
 
     <div class="card transcript" id="transcript-card">
-      <div class="transcript-head">
-        <button type="button" id="transcript-toggle" class="transcript-toggle" aria-expanded="false" aria-controls="transcript-panel">
-          <span class="twist" aria-hidden="true"></span>
-          <span id="transcript-label">What the scanner read</span>
-        </button>
-        <span class="transcript-actions">
-          <button type="button" id="transcript-redact" class="transcript-redact on" role="switch" aria-checked="true" title="Hide the words the scanner would cover">Redacted</button>
-          <span id="transcript-count" class="count-badge"></span>
-          <button id="btn-transcript-copy" class="btn ghost sm" type="button" disabled>Copy text</button>
-        </span>
+      <div class="card-head">
+        <h2 id="transcript-label">What the scanner read</h2>
       </div>
-      <div id="transcript-panel" hidden>
-        <p id="transcript-empty" class="fine" hidden></p>
-        <pre id="transcript-text"></pre>
+      <div class="transcript-actions">
+        <button type="button" id="transcript-redact" class="transcript-redact on" role="switch" aria-checked="true" title="Hide the words the scanner would cover">Redacted</button>
+        <button id="btn-transcript-copy" class="btn ghost sm" type="button" disabled>Copy text</button>
       </div>
+      <p id="transcript-empty" class="fine" hidden></p>
+      <pre id="transcript-text" hidden></pre>
+      <p id="transcript-stats" class="fine transcript-stats" hidden></p>
     </div>
 
     <div class="card">

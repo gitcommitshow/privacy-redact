@@ -152,7 +152,8 @@ import { PrivacyRedactReview } from 'privacy-redact/react';
 // vite.config.js
 plugins: [privacyRedact()]
 
-<PrivacyRedactReview file={file} style="${style}" strength={${Number(strength)}} onResult={onAttach} />`} />
+<PrivacyRedactReview file={file} style="${style}" strength={${Number(strength)}} onResult={onAttach} />
+// Optional host scope: languages={['en', 'hi']} regions={['IN']}`} />
     </Section>
   );
 }
@@ -200,9 +201,17 @@ export function ResultCard({ result }) {
   if (!result) return null;
 
   const image = result.file?.type?.startsWith('image/');
+  const scope = result.scope
+    ? `languages ${result.scope.languages?.join('+') || '—'} · regions ${result.scope.regions?.join(', ') || '—'}`
+    : '';
+  const warnings = result.warnings?.length
+    ? result.warnings.map((w) => w.code + (w.script ? ` (${w.script})` : '')).join(', ')
+    : '';
   return (
     <div className="out" aria-live="polite">
       <p className="label">{result.filename}</p>
+      {scope ? <p className="quiet">{scope}</p> : null}
+      {warnings ? <p className="quiet">warnings: {warnings}</p> : null}
       <Findings findings={result.findings} />
       {image && url ? <img src={url} alt="Redacted file from onResult" /> : null}
       {result.transcript ? <pre>{result.transcript}</pre> : null}

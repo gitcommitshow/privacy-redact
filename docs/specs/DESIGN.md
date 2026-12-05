@@ -84,20 +84,23 @@ A consumer should know these boundaries:
 
 - Pasted chat text goes to `redactDocument` on the server. The composer shows that redacted string for the person to read and edit. Their send is what releases it.
 - Images and PDFs go to `PrivacyRedactReview`. After the scan, the person can turn a box off, turn a whole category off, draw a box around something the scan missed, and hold to compare with the original. The host cannot hide those controls.
-- The host may pass a file, a style, and a strength. Category switches stay on the review screen.
+- The host may pass a file, a style, a strength, and an optional language/region scope. Category and language switches stay on the review screen.
 - `onResult` fires when the person saves, and only then. The element still writes the download. The host may attach that output. It does not send the original file, the scan, or the transcript when the scan finishes.
 - The result carries the redacted file, counts per category, whether metadata verified clean, whether a PDF stopped at 60 pages, and the redacted transcript. The original transcript stays on the review screen.
 - The element loads its engine from the app that mounted it. Model files ship inside the package, on that machine, and the page requests them from its own origin. A consumer does not set a model URL and does not send the document to another host.
-- Detection is English-first. Names are not detected. The saved file can still contain something the scan missed.
+- Detection is English-first. Hindi and other languages are opt-in through scope. Names are not detected. The saved file can still contain something the scan missed.
 
 ## Library usage
 
 Server, for a pasted passage:
 
 ```js
-import { redactDocument } from 'privacy-redact';
+import { redactDocument, createDetector } from 'privacy-redact';
 
 const { text, findings } = redactDocument(passage);
+
+const hi = createDetector({ regions: ['IN'], languages: ['en', 'hi'] });
+const { text: safe, findings: counts, scope, warnings } = hi.redactDocument(passage);
 ```
 
 `text` is the redacted string. `findings` is a count per detector. Omit the detector list so a newer detector is included on the next run. The matched secrets are not in the return value. The host shows `text` in the composer for the person to read and change. The message leaves only when that person sends it.
@@ -113,13 +116,14 @@ function Attachment({ pendingFile, onAttach }) {
       file={pendingFile}
       style="blur"
       strength={0.65}
+      languages={['en', 'hi']}
       onResult={onAttach}
     />
   );
 }
 ```
 
-`file` is optional. When it is omitted, the person drops a file inside the element. `style` is `blur`, `pixelate`, or `blackout`. When `style` and `strength` are omitted, the element uses blur at `0.65`, which is the screen's own default. `strength` runs from 0 to 1.
+`file` is optional. When it is omitted, the person drops a file inside the element. `style` is `blur`, `pixelate`, or `blackout`. When `style` and `strength` are omitted, the element uses blur at `0.65`, which is the screen's own default. `strength` runs from 0 to 1. Optional `languages` / `regions` set scope (default English).
 
 ```js
 function onAttach(result) {
@@ -161,9 +165,19 @@ A scan pass that fails is skipped. The person can still draw a box. That is the 
 
 Decoding turns an image into one page and a PDF into a page per sheet, up to 60 pages. Orientation is applied and transparency is flattened onto white. PDF JavaScript is not run.
 
-Each page is scanned in three passes: text, codes, then faces. Text is read with an English OCR model, then matched against the shared text rules. Faces use a small local model, with extra tiles on large photos. Codes use the browser's detector when it exists, and a JavaScript decoder otherwise.
+Each page is scanned in three passes: text, codes, then faces.
 
-The OCR worker, engine, and language data are loaded from the vendored copies with `cacheMethod: 'none'`, never from Tesseract's default CDN. The engine comes in three WASM builds: relaxed SIMD, SIMD, and baseline. `src/detect/ocrCore.js` lists them, and both the copy script and the loader read that list. The loader passes Tesseract one exact file, not a directory, so a Tesseract upgrade that asks for a new file name cannot break text reading. It tries the builds in order and falls back to the baseline build if one fails to load. The default preference, `'stable'`, skips relaxed SIMD, whose results can differ between CPUs. A host opts in with `setOcrCorePreference('fast')` from `privacy-redact/detect/ocr`. PDFs are read from bytes in memory with `isEvalSupported: false`.
+- Text: Tesseract for the active scope (`eng` by default, `eng+hin` when Hindi is on), then rules compiled for that scope.
+- Faces: small local model, with extra tiles on large photos.
+- Codes: browser detector when present, otherwise a JavaScript decoder.
+
+OCR loads only from vendored copies on the host origin (`cacheMethod: 'none'`). Never from Tesseract's CDN.
+
+- Shipped OCR codes: `eng`, `hin`. Any other code is host-installed onto the same origin.
+- Worker key: core file + language string. Scope change starts a new worker with only those codes.
+- Missing data for a scoped language fails the scan. No silent fallback to fewer languages.
+- Three WASM builds (relaxed SIMD, SIMD, baseline) listed in `src/detect/ocrCore.js`. Loader passes one exact file. Preference `'stable'` (default) skips relaxed SIMD; `'fast'` opts in via `setOcrCorePreference`.
+- PDFs: bytes in memory, `isEvalSupported: false`.
 
 The preview paints redactions on a copy of the page. The original pixels stay untouched until export. Blur and pixelate average pixels into coarse blocks before any smoothing. Blackout replaces the area with a solid fill. Export writes a new file from those pixels, so hidden metadata and any PDF text layer are left behind. The new file is opened again to confirm the metadata is empty. When the export has an open password, that check uses the same password.
 
@@ -184,7 +198,48 @@ flowchart LR
   check --> result[onResult is the release]
 ```
 
-Text rules, box placement, and the metadata summary are plain logic with no browser, so they can be tested on their own. The element and the later command both call that logic. A host does not keep its own pattern list.
+Text rules, box placement, and the metadata summary are plain logic with no browser. The element and the later command both call that logic. Detail for packs: [LOCALES.md](LOCALES.md).
+
+## Locale packs and language registry
+
+```mermaid
+flowchart TB
+  subgraph shipped [Shipped]
+    packs[Packs]
+    ocrShip["OCR: eng, hin"]
+  end
+
+  subgraph host [Host]
+    hostPack[Pack objects]
+    hostOcr["@tesseract.js-data/*"]
+    vite[Vite plugin]
+    mount[Review languages / regions]
+  end
+
+  subgraph review [Review element]
+    registry[Language registry]
+    chips[Drop screen + panel chips]
+    scope[Active scope]
+  end
+
+  packs --> scope
+  hostPack --> mount --> registry --> chips --> scope
+  ocrShip --> scope
+  hostOcr --> vite --> scope
+  scope --> engine[Detector + OCR worker]
+```
+
+**Add a language**
+
+- Shipped: pack + fixtures (+ pin OCR only if it joins `eng` / `hin`).
+- Host: pack object on `createDetector` / `languages`, plus `@tesseract.js-data/<code>` and `privacyRedact({ languages })`.
+- Packs are literal labels only. No host regex. Region packs stay library-owned.
+
+**Registry and load**
+
+- Registry = shipped optionals ∪ host packs, per review element (not global across detectors).
+- Tiny chips under the drop zone and first in the review panel (no card): English locked on; others toggle and save to local prefs.
+- OCR for an optional language loads from the origin on the next scan after it is turned on.
 
 ## Stack
 
@@ -192,7 +247,7 @@ The element is plain JavaScript. The React package only mounts it. The harness p
 
 | Job | Library |
 | --- | --- |
-| OCR | Tesseract.js, English model |
+| OCR | Tesseract.js; shipped `eng` and `hin`, other codes host-installed |
 | Faces | face-api, with TensorFlow.js bundled in |
 | Barcodes | Browser detector, then ZXing |
 | Read PDFs | PDF.js |

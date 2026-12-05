@@ -40,8 +40,11 @@ These describe the browser harness as it works today.
   - ✅ API keys, tokens, JWTs, and labelled passwords
   - ✅ faces (SSD MobileNet, including a tiled scan on large images)
   - ✅ barcodes and QR codes (native `BarcodeDetector` when present, otherwise ZXing)
-- ✅ Run OCR with the English Tesseract model. Upscale small images and invert dark images before OCR.
-- ✅ Keep low-confidence OCR words only when they contain a digit or `@`.
+- ✅ Run OCR with the English Tesseract model by default. When Hindi is in scope, use `eng+hin`. Upscale small images and invert dark images before OCR.
+- ✅ Keep low-confidence OCR words when they contain a digit or `@` after digit mapping, or when they start a label in the active scope.
+- ✅ Detection defaults to English labels and the shipped region set (`US`, `CA`, `GB`, `IN`). Hindi is opt-in: a host or person adds `hi` via `createDetector`, review `languages`, or Settings. Enabling it does not change default English output.
+- ✅ A host chooses the scan scope (`regions`, `languages`). Language entries may be shipped ids or pack objects. The scan does not guess the document language.
+- ✅ OCR language data for shipped codes (`eng`, `hin`) comes with the package and is served from the host origin. The worker loads only the codes for languages in scope.
 - ✅ Do not auto-detect names, license plates, signatures, logos, or company names.
 
 ### Review and export
@@ -54,7 +57,7 @@ These describe the browser harness as it works today.
 - ✅ Re-open the output and report whether metadata is still present.
 - ✅ Copy to clipboard writes the redacted PNG only, and only when the user asks.
 - ✅ The download name is the original name plus `-redacted`.
-- ✅ Show the words the scanner read for the whole document, folded until the user opens it.
+- ✅ Show the words the scanner read for the whole document in a scrollable reading, with word and character counts under the text.
 - ✅ That reading is redacted by default. The covered words are the ones under a box that is still on, including boxes drawn by hand, faces, and barcodes. A box that is turned off shows its words. A switch shows the original words.
 - ✅ One click copies every page of whichever reading is showing. Copy stays off until every page has been read. A document of more than one page keeps its page numbers in that text.
 
@@ -68,7 +71,8 @@ These describe the browser harness as it works today.
 
 ### Known limits that are part of the current contract
 
-- ✅ English-first OCR and address rules.
+- ✅ English-default OCR and address rules. Hindi is opt-in via `createDetector` / review `languages` / Settings (`eng+hin` when `hi` is enabled). Scripts without spaces, and right-to-left scripts, are out of scope for now.
+- ✅ Compact language chips sit under the drop zone and again first in the review panel (no card). The list is still a fixed English-plus-Hindi set, not a registry of every pack the host made available.
 - ✅ Handwriting, tiny text, rotation, and heavy occlusion can be missed.
 - ✅ Exported PDFs are images. The text under a box is gone, and the text is no longer selectable.
 - ✅ The first scan loads the models. Later scans in the same tab reuse them.
@@ -77,6 +81,17 @@ These describe the browser harness as it works today.
 ## Planned
 
 These are harness requirements that are not built yet.
+
+### Locale plug-in model
+
+Extend the shipped locale packs into a registry so more languages can be added without changing the detection engine, and so only demanded OCR data is served. Detail lives in [LOCALES.md](LOCALES.md) and [DESIGN.md](DESIGN.md).
+
+- Keep `hi` opt-in. Default scope stays `languages: ['en']`. Hindi documents are covered only when the host or person turns `hi` on.
+- Shipped path: a library release can add an LTR, space-separated language as a pack file, fixtures, and (only if that language is promoted to shipped OCR) a pinned `@tesseract.js-data/<code>` copy. The engine, copy script, and review flow do not grow special cases per language.
+- Host path: a host may pass language pack objects into `createDetector` / review `languages`, and install extra OCR codes with `@tesseract.js-data/<code>` plus `privacyRedact({ languages: [...] })`. Extra codes are never fetched from a CDN. Only `eng` and `hin` stay bundled in this package.
+- Language chips under the drop zone and beside the fields are driven by a registry of available languages (shipped packs plus host-provided ones). English stays on. Optional languages toggle and save locally. Turning a language on loads that language's OCR data from the host origin on the next scan.
+- A scan that cannot cover the document's script or that drops most OCR words on a page reports a coverage warning. It does not fail silently or fall back to fewer OCR languages.
+- Non-goals stay as in LOCALES: no name detection, no CJK/Thai tokenizer yet, no RTL box mapping yet, no review-UI translation, no host-written region packs in this version.
 
 ### PDF open password
 

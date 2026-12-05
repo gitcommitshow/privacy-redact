@@ -1,13 +1,22 @@
 /**
  * OCR via Tesseract.js – engine, WASM core and language data are all served locally from /vendor.
  * Returns lines of words in the *original* canvas' pixel coordinates.
+ *
+ * The language string comes from the active detector scope (default `eng`).
+ * Changing languages ends the worker and starts a new one.
  */
 import { createWorker } from 'tesseract.js';
 import { coreCandidates, OCR_CORE_PREFERENCES } from './ocrCore.js';
+import { keepOcrWord } from './ocrFilter.js';
+import { defaultDetector } from './patterns.js';
 
 let workerPromise = null;
+let workerKey = null;
 let progressCb = null;
 let corePreference = 'stable';
+let activeOcrLanguages = defaultDetector.ocrLanguages;
+let activeDigitMap = defaultDetector.digitMap;
+let activeLabelStarters = defaultDetector.labelStarters;
 
 const abs = (p) => new URL(import.meta.env.BASE_URL + p, window.location.href).href;
 
@@ -36,15 +45,40 @@ export function setOcrCorePreference(preference) {
 }
 
 /**
+ * Set the Tesseract language string and filter context from a detector.
+ * Restarts the worker when the language string changes.
+ */
+export function setOcrScope({ ocrLanguages, digitMap, labelStarters } = {}) {
+  const langs = ocrLanguages || 'eng';
+  if (langs !== activeOcrLanguages) {
+    activeOcrLanguages = langs;
+    // Drop the worker so the next scan loads the new language data.
+    if (workerPromise) {
+      workerPromise.then((w) => w.terminate()).catch(() => {});
+      workerPromise = null;
+      workerKey = null;
+    }
+  }
+  activeDigitMap = digitMap || null;
+  activeLabelStarters = labelStarters || [];
+}
+
+/** Language string the next worker will load. */
+export function getOcrLanguages() {
+  return activeOcrLanguages;
+}
+
+/**
  * Start a worker on the first core that loads. We pick the core file ourselves instead of handing
  * tesseract.js a directory, so a tesseract.js upgrade that asks for a new file name cannot break OCR.
  */
 async function startWorker() {
   const files = coreCandidates(corePreference, { simd: wasmSupports(SIMD_PROBE), relaxedSimd: wasmSupports(RELAXED_SIMD_PROBE) });
+  const langs = activeOcrLanguages;
   let lastError;
   for (const file of files) {
     try {
-      const worker = await createWorker('eng', 1, {
+      const worker = await createWorker(langs, 1, {
         workerPath: abs('vendor/tesseract/worker.min.js'),
         corePath: abs(`vendor/tesseract/${file}`),
         langPath: abs('vendor/tesseract'),
@@ -53,9 +87,15 @@ async function startWorker() {
         logger: (m) => { if (m.status === 'recognizing text' && progressCb) progressCb(m.progress); },
       });
       await worker.setParameters({ user_defined_dpi: '300' });
+      workerKey = `${file}::${langs}`;
       return worker;
     } catch (err) {
       lastError = err;
+      const missing = /failed to load|load language|network|404|traineddata/i.test(String(err?.message || err));
+      if (missing) {
+        const code = langs.split('+').find(Boolean) || langs;
+        throw new Error(`Text reading failed: no OCR data for ${code}`);
+      }
       console.warn(`[privacy-redact] OCR core ${file} did not load, trying the next one`, err);
     }
   }
@@ -66,6 +106,7 @@ function getWorker() {
   if (!workerPromise) {
     workerPromise = startWorker().catch((err) => {
       workerPromise = null;
+      workerKey = null;
       throw err;
     });
   }
@@ -113,14 +154,16 @@ export async function recognizeLines(canvas, onProgress) {
   const { image, scale } = prepare(canvas);
   const { data } = await worker.recognize(image, {}, { blocks: true });
   progressCb = null;
+  const filterOpts = {
+    digitMap: activeDigitMap,
+    labelStarters: activeLabelStarters,
+  };
   const lines = [];
   for (const block of data.blocks || []) {
     for (const para of block.paragraphs || []) {
       for (const line of para.lines || []) {
         const words = (line.words || [])
-          // Drop low-confidence garbage (e.g. "words" OCR hallucinates inside photos) – it would otherwise stretch
-          // redaction boxes. Anything containing a digit or "@" is kept, because that is what secrets look like.
-          .filter((w) => w.text && w.text.trim() && (w.confidence >= 45 || /[\d@]/.test(w.text)))
+          .filter((w) => keepOcrWord(w, filterOpts))
           .map((w) => ({
             text: w.text.trim(),
             confidence: w.confidence,
@@ -134,5 +177,15 @@ export async function recognizeLines(canvas, onProgress) {
 }
 
 export async function disposeOcr() {
-  if (workerPromise) { const w = await workerPromise; await w.terminate(); workerPromise = null; }
+  if (workerPromise) {
+    const w = await workerPromise;
+    await w.terminate();
+    workerPromise = null;
+    workerKey = null;
+  }
+}
+
+/** Test helper: which core+language key the live worker was started with. */
+export function getOcrWorkerKey() {
+  return workerKey;
 }

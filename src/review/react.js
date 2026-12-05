@@ -5,10 +5,12 @@ import { createElement, useEffect, useRef } from 'react';
 import './element.js';
 
 /** Drop-in review screen. `onResult` runs when the person saves, and only then. */
-export function PrivacyRedactReview({ file, style, strength, actions, onResult }) {
+export function PrivacyRedactReview({ file, style, strength, actions, languages, regions, onResult }) {
   const ref = useRef(null);
   // Compare the action list by value, so an inline array does not reset the screen on every render.
   const actionsKey = actions ? JSON.stringify(actions) : '';
+  const languagesKey = languages ? JSON.stringify(languages) : '';
+  const regionsKey = regions ? JSON.stringify(regions) : '';
 
   useEffect(() => {
     const el = ref.current;
@@ -41,6 +43,18 @@ export function PrivacyRedactReview({ file, style, strength, actions, onResult }
     if (!el || !actions) return;
     el.actions = actions;
   }, [actionsKey]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || languages == null) return;
+    el.languages = languages;
+  }, [languagesKey]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || regions == null) return;
+    el.regions = regions;
+  }, [regionsKey]);
 
   return createElement('privacy-redact-review', { ref });
 }

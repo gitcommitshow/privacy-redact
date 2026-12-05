@@ -4,7 +4,7 @@
  *
  * A line is { words: [{ text, bbox:{x0,y0,x1,y1} }] }.
  */
-import { CATEGORIES, findSensitive, TEXT_TYPES } from './patterns.js';
+import { CATEGORIES, findSensitive, TEXT_TYPES, defaultDetector } from './patterns.js';
 
 export function lineToText(line) {
   let text = '';
@@ -41,17 +41,12 @@ export function redactPlainText(text, types = TEXT_TYPES) {
  * Returns the redacted string and a count per detector. The matched secrets are not included.
  */
 export function redactDocument(text, types = TEXT_TYPES) {
-  const value = String(text ?? '');
-  const hits = value ? findSensitive(value, types) : [];
-  const counts = {};
-  for (const hit of hits) counts[hit.type] = (counts[hit.type] || 0) + 1;
+  const result = defaultDetector.redactDocument(text, types);
   return {
-    text: redactPlainText(value, types),
-    findings: Object.entries(counts).map(([type, count]) => ({
-      type,
-      label: CATEGORIES[type]?.label || type,
-      count,
-    })),
+    text: result.text,
+    findings: result.findings,
+    scope: result.scope,
+    warnings: result.warnings,
   };
 }
 
@@ -80,11 +75,11 @@ function maskRanges(text, hits) {
  * The same reading as transcriptFromLines, with sensitive spans replaced by bullets.
  * Includes a value that continues on the next stacked line, matching the boxes.
  */
-export function redactTranscript(lines, types = TEXT_TYPES) {
+export function redactTranscript(lines, types = TEXT_TYPES, find = findSensitive) {
   if (!lines?.length) return '';
   const rows = lines.map((line) => {
     const { text, spans } = lineToText(line);
-    return { text, box: text ? lineBox(spans) : null, hits: text ? findSensitive(text, types) : [] };
+    return { text, box: text ? lineBox(spans) : null, hits: text ? find(text, types) : [] };
   });
   const wrapTypes = types.filter((t) => WRAPPABLE.includes(t));
   if (wrapTypes.length) {
@@ -96,7 +91,7 @@ export function redactTranscript(lines, types = TEXT_TYPES) {
       const stacked = gap < lineH && gap > -lineH * 0.6 && b.box.x0 < a.box.x1 && a.box.x0 < b.box.x1;
       if (!stacked) continue;
       const boundary = a.text.length;
-      for (const hit of findSensitive(`${a.text} ${b.text}`, wrapTypes)) {
+      for (const hit of find(`${a.text} ${b.text}`, wrapTypes)) {
         if (!(hit.start < boundary - 1 && hit.end > boundary + 2)) continue;
         a.hits.push({ start: hit.start, end: boundary });
         const bEnd = hit.end - boundary - 1;
@@ -150,14 +145,14 @@ function coveredRanges(text, spans, boxes) {
  * With `redact` and `boxes` (one list per page), the mask follows those boxes. Without `boxes`,
  * the text rules for `types` decide, as before.
  */
-export function documentTranscript(pageLines, { redact = false, types = TEXT_TYPES, boxes = null } = {}) {
+export function documentTranscript(pageLines, { redact = false, types = TEXT_TYPES, boxes = null, find = findSensitive } = {}) {
   const pages = pageLines || [];
   const parts = [];
   for (let i = 0; i < pages.length; i++) {
     let text;
     if (!redact) text = transcriptFromLines(pages[i]);
     else if (boxes) text = redactUnderBoxes(pages[i], boxes[i] || []);
-    else text = redactTranscript(pages[i], types);
+    else text = redactTranscript(pages[i], types, find);
     if (!text) continue;
     parts.push(pages.length > 1 ? `Page ${i + 1}\n${text}` : text);
   }
@@ -207,16 +202,17 @@ const overlapRatio = (a, b) => {
 /**
  * @param {{words:any[]}[]} lines
  * @param {string[]} types
+ * @param {(text:string, types?:string[]) => {type:string,start:number,end:number,confidence:number}[]} [find]
  * @returns {{type:string,x:number,y:number,w:number,h:number,confidence:number,text:string}[]}
  */
-export function regionsFromLines(lines, types) {
+export function regionsFromLines(lines, types, find = findSensitive) {
   const regions = [];
   const infos = [];
   for (const line of lines) {
     const { text, spans } = lineToText(line);
     infos.push({ text, spans, box: text ? lineBox(spans) : null });
     if (!text) continue;
-    for (const hit of findSensitive(text, types)) {
+    for (const hit of find(text, types)) {
       const r = rectForRange(spans, hit.start, hit.end);
       if (r && r.w > 0 && r.h > 0) {
         regions.push({ type: hit.type, ...r, confidence: hit.confidence, text: text.slice(hit.start, hit.end) });
@@ -235,7 +231,7 @@ export function regionsFromLines(lines, types) {
       const stacked = gap < lineH * 1.0 && gap > -lineH * 0.6 && b.box.x0 < a.box.x1 && a.box.x0 < b.box.x1;
       if (!stacked) continue;
       const boundary = a.text.length;
-      for (const hit of findSensitive(`${a.text} ${b.text}`, wrapTypes)) {
+      for (const hit of find(`${a.text} ${b.text}`, wrapTypes)) {
         if (!(hit.start < boundary - 1 && hit.end > boundary + 2)) continue; // must genuinely cross the line break
         const r1 = rectForRange(a.spans, hit.start, boundary);
         const r2 = rectForRange(b.spans, 0, hit.end - boundary - 1);

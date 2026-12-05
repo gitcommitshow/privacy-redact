@@ -35,8 +35,33 @@ function vendorFile(rel) {
   return file;
 }
 
-/** Vite plugin. Copy is for production builds. Dev requests are read from the package. */
-export function privacyRedact() {
+/**
+ * Vite plugin. Copy is for production builds. Dev requests are read from the package.
+ * @param {{ languages?: string[] }} [opts] Extra Tesseract codes to copy from
+ *   `@tesseract.js-data/<code>` beyond the package's shipped set (eng, hin).
+ */
+export function privacyRedact(opts = {}) {
+  const extraLangs = Array.isArray(opts.languages) ? opts.languages : [];
+
+  /** Copy host-installed OCR language data into the package vendor dir when missing. */
+  function copyExtraLanguages() {
+    for (const code of extraLangs) {
+      if (typeof code !== 'string' || !code) continue;
+      const dest = join(vendorDir, 'tesseract', `${code}.traineddata.gz`);
+      if (existsSync(dest)) continue;
+      const src = join(packageRoot, 'node_modules', `@tesseract.js-data/${code}/4.0.0_best_int/${code}.traineddata.gz`);
+      const hoisted = join(packageRoot, '..', '..', `@tesseract.js-data/${code}/4.0.0_best_int/${code}.traineddata.gz`);
+      // Host node_modules when privacy-redact is nested under the app.
+      const hostNm = join(process.cwd(), 'node_modules', `@tesseract.js-data/${code}/4.0.0_best_int/${code}.traineddata.gz`);
+      const from = [src, hoisted, hostNm].find((p) => existsSync(p));
+      if (!from) {
+        console.warn(`[privacy-redact] missing OCR data for "${code}". Install @tesseract.js-data/${code}.`);
+        continue;
+      }
+      cpSync(from, dest);
+    }
+  }
+
   return {
     name: 'privacy-redact-assets',
     config() {
@@ -63,6 +88,7 @@ export function privacyRedact() {
       if (!existsSync(vendorDir)) {
         console.warn('[privacy-redact] public/vendor is missing. Run npm install in the privacy-redact package.');
       }
+      copyExtraLanguages();
     },
     configureServer(server) {
       const prefix = vendorPrefix(server.config.base);
@@ -76,6 +102,7 @@ export function privacyRedact() {
       });
     },
     writeBundle(options) {
+      copyExtraLanguages();
       if (!options.dir || !existsSync(vendorDir)) return;
       cpSync(vendorDir, join(options.dir, 'vendor'), { recursive: true });
     },
