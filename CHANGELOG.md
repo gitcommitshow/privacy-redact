@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/gitcommitshow/privacy-redact/compare/v1.1.0...v1.2.0) (2026-12-05)
+
+
+### Features
+
+* add opt-in Hindi locale packs for detection and OCR ([#33](https://github.com/gitcommitshow/privacy-redact/issues/33)) ([5f053e9](https://github.com/gitcommitshow/privacy-redact/commit/5f053e943bbb032713c3352dad3d08668dd719de))
+
 ## [1.1.0](https://github.com/gitcommitshow/privacy-redact/compare/v1.0.3...v1.1.0) (2026-10-16)
 
 
