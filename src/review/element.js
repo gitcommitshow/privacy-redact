@@ -83,6 +83,26 @@ class PiiRedactReview extends HTMLElement {
     this.open(value);
   }
 
+  /** Language pack ids or pack objects for detection and OCR. */
+  get languages() {
+    return this._api?.getScope()?.languages ?? this._languages;
+  }
+
+  set languages(value) {
+    this._languages = value;
+    this._api?.setScope({ languages: value, regions: this._regions });
+  }
+
+  /** Region pack ids for detection (US, CA, GB, IN). */
+  get regions() {
+    return this._api?.getScope()?.regions ?? this._regions;
+  }
+
+  set regions(value) {
+    this._regions = value;
+    this._api?.setScope({ languages: this._languages, regions: value });
+  }
+
   connectedCallback() {
     if (this._api) return;
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
@@ -92,10 +112,15 @@ class PiiRedactReview extends HTMLElement {
     markup.innerHTML = reviewTemplate;
     this.shadowRoot.replaceChildren(style, markup.content.cloneNode(true));
     const strengthAttr = this.getAttribute('strength');
+    const langAttr = this.getAttribute('languages');
+    const regionAttr = this.getAttribute('regions');
+    const parseIds = (raw) => (raw == null || raw === '' ? undefined : raw.trim().split(/\s+/).filter(Boolean));
     this._api = attachController(this, {
       style: this._redactStyle || this.getAttribute('redact-style') || undefined,
       strength: this._strength ?? (strengthAttr != null && strengthAttr !== '' ? Number(strengthAttr) : undefined),
       actions: this._actions,
+      languages: this._languages ?? parseIds(langAttr),
+      regions: this._regions ?? parseIds(regionAttr),
     });
     if (this._pendingFile) this._api.open(this._pendingFile);
   }

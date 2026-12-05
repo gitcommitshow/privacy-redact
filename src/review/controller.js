@@ -2,7 +2,7 @@
  * Review screen controller. Looks up its nodes inside the element root so a host
  * page can mount the same flow without owning the document.
  */
-import { CATEGORIES, TEXT_TYPES } from '../detect/patterns.js';
+import { CATEGORIES, TEXT_TYPES, createDetector, defaultDetector } from '../detect/patterns.js';
 import { regionsFromLines, maskHint, documentTranscript } from '../detect/textRegions.js';
 import { renderRedactions } from '../render/effects.js';
 import { normalizeActions, downloadAction } from './actions.js';
@@ -23,7 +23,7 @@ const DROP_TITLE = 'Drop a screenshot, photo, or PDF here';
  * Bind the review flow to one element. Queries stay in its shadow tree. Page paste
  * is ignored while the person is typing in the host.
  * @param {HTMLElement} host
- * @param {{ style?: string, strength?: number, actions?: unknown }} [initial]
+ * @param {{ style?: string, strength?: number, actions?: unknown, languages?: unknown, regions?: unknown }} [initial]
  */
 export function attachController(host, initial = {}) {
   const root = host.shadowRoot;
@@ -48,8 +48,18 @@ export function attachController(host, initial = {}) {
   const state = {
     doc: null, page: 0, style: 'blur', strength: 0.65, catOn: {}, scan: loadScanPrefs(), scanning: false, run: 0, transcriptRedacted: true,
     actions: normalizeActions(undefined), sendAs: 'both',
+    detector: defaultDetector,
   };
   let nextId = 1;
+
+  /** Rebuild the text/OCR detector from host languages and regions. */
+  function setScope({ languages, regions } = {}) {
+    const scope = {};
+    if (languages != null) scope.languages = languages;
+    if (regions != null) scope.regions = regions;
+    state.detector = Object.keys(scope).length ? createDetector(scope) : defaultDetector;
+    import('../detect/ocr.js').then((m) => m.setOcrScope(state.detector)).catch(() => {});
+  }
 
   const isActive = (r) => state.catOn[r.type] !== false && r.on;
   const cur = () => state.doc.pages[state.page];
@@ -345,7 +355,12 @@ export function attachController(host, initial = {}) {
     if (actionBlocked(action)) return;
     const outputs = outputsFor(action);
     const detail = {
-      action: action.id, outputs, findings: state.doc ? activeFindings() : [], truncated: !!state.doc?.truncated,
+      action: action.id,
+      outputs,
+      findings: state.doc ? activeFindings() : [],
+      truncated: !!state.doc?.truncated,
+      scope: { ...state.detector.scope },
+      warnings: [],
     };
     // An action that releases nothing only reports the click. No document data leaves.
     if (!outputs.length) {
@@ -518,10 +533,12 @@ export function attachController(host, initial = {}) {
           let found = [];
           if (!{ ocr: ocrMod, barcode: barMod, face: faceMod }[id]) throw new Error('detector not loaded');
           if (id === 'ocr') {
+            if (ocrMod.setOcrScope) ocrMod.setOcrScope(state.detector);
             const lines = await ocrMod.recognizeLines(page.canvas, (f) => !stale() && progress(si, f));
             page.lines = lines;
             page.ocr = 'done';
-            found = regionsFromLines(lines, textTypes).map((r) => ({ ...r, hint: maskHint(r.text) }));
+            found = regionsFromLines(lines, textTypes, state.detector.findSensitive)
+              .map((r) => ({ ...r, hint: maskHint(r.text) }));
           } else if (id === 'barcode') {
             found = (await barMod.detectBarcodes(page.canvas)).map((r) => ({ ...r, type: 'barcode' }));
           } else {
@@ -537,7 +554,10 @@ export function attachController(host, initial = {}) {
           fails.add(id);
           if (id === 'ocr') page.ocr = 'fail';
           setStep(id, 'fail', 'unavailable');
-          toast(`Couldn’t run ${STEPS.find((s) => s[0] === id)[1].toLowerCase()} detection – you can still draw boxes by hand.`, 5000);
+          const msg = String(err?.message || '');
+          toast(msg.startsWith('Text reading failed:')
+            ? msg
+            : `Couldn’t run ${STEPS.find((s) => s[0] === id)[1].toLowerCase()} detection – you can still draw boxes by hand.`, 5000);
         }
       }
     }
@@ -927,6 +947,11 @@ export function attachController(host, initial = {}) {
 
   if (initial.style) setStyle(initial.style);
   if (initial.strength != null) setStrength(initial.strength);
+  if (initial.languages != null || initial.regions != null) {
+    setScope({ languages: initial.languages, regions: initial.regions });
+  } else {
+    setScope({});
+  }
   setActions(initial.actions);
   setScreen('drop');
 
@@ -938,9 +963,11 @@ export function attachController(host, initial = {}) {
     setStyle,
     setStrength,
     setActions,
+    setScope,
     getActions: () => state.actions,
     getStyle: () => state.style,
     getStrength: () => state.strength,
+    getScope: () => ({ ...state.detector.scope }),
     /** Release page listeners. The element calls this when it leaves the document. */
     dispose() {
       cancelAnimationFrame(rafId);

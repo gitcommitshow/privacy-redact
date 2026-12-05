@@ -68,7 +68,7 @@ These describe the browser harness as it works today.
 
 ### Known limits that are part of the current contract
 
-- ✅ English-first OCR and address rules.
+- ✅ English-default OCR and address rules. Hindi is opt-in via `createDetector` / review `languages` (`eng+hin` when `hi` is enabled).
 - ✅ Handwriting, tiny text, rotation, and heavy occlusion can be missed.
 - ✅ Exported PDFs are images. The text under a box is gone, and the text is no longer selectable.
 - ✅ The first scan loads the models. Later scans in the same tab reuse them.

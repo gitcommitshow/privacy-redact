@@ -4,6 +4,7 @@ import { cpSync, mkdirSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OCR_CORE_FILES } from '../src/detect/ocrCore.js';
+import { SHIPPED_OCR_CODES } from '../src/detect/locales/scope.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 /**
@@ -30,12 +31,17 @@ function copy(src, dest) {
   cpSync(src, dest, { recursive: true });
 }
 
-// Tesseract OCR: worker + every LSTM-only WASM core the OCR module can pick + English model
+// Tesseract OCR: worker + every LSTM-only WASM core the OCR module can pick + shipped language models
 copy(nm('tesseract.js/dist/worker.min.js'), out('tesseract/worker.min.js'));
 for (const f of Object.values(OCR_CORE_FILES)) {
   copy(nm(`tesseract.js-core/${f}`), out(`tesseract/${f}`));
 }
-copy(nm('@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'), out('tesseract/eng.traineddata.gz'));
+for (const code of SHIPPED_OCR_CODES) {
+  copy(
+    nm(`@tesseract.js-data/${code}/4.0.0_best_int/${code}.traineddata.gz`),
+    out(`tesseract/${code}.traineddata.gz`),
+  );
+}
 
 // Face detection model (SSD MobileNet v1)
 const faceModelDir = nm('@vladmandic/face-api/model');

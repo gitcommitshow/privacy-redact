@@ -1,8 +1,8 @@
 # Locale packs
 
-Status: proposed.
+Status: in progress (Hindi opt-in shipped).
 
-Detection today is English-first. Labels, address rules, and the OCR language are written into `src/detect/patterns.js` and `src/detect/ocr.js`. This spec moves that knowledge into data packs, so a new language or country is a new pack and not a change to the engine. Hindi and India are the first packs that use it.
+Detection defaults to English. Labels, address rules, and the OCR language live in locale packs under `src/detect/locales/`, so a new language or country is a new pack and not a change to the engine. Hindi and India are the first packs that use it.
 
 Product requirements stay in [REQUIREMENTS.md](REQUIREMENTS.md). The shape of the system stays in [DESIGN.md](DESIGN.md). Both get a short update when this ships.
 
@@ -38,12 +38,12 @@ Aadhaar and PAN belong to the `IN` region. An English form from India needs `IN`
 ## Defaults
 
 ```js
-export const DEFAULT_SCOPE = { regions: ['US', 'CA', 'GB', 'IN'], languages: ['en', 'hi'] };
+export const DEFAULT_SCOPE = { regions: ['US', 'CA', 'GB', 'IN'], languages: ['en'] };
 ```
 
 - Every region with a rule today is in the default. Aadhaar, PAN, and Indian mobile numbers are found today, so `IN` stays on.
-- `hi` is on by default. A Hindi page read only with the English model gives mostly unreadable text, and nothing is found on it.
-- With the default scope, every current test passes unchanged. Hindi labels only add hits.
+- `hi` is **opt-in**. Hosts that scan Hindi documents add `'hi'` (review: `languages="en hi"`). The `hin` OCR data ships with the package so opt-in does not need a second install, but the worker only loads it when `hi` is in scope.
+- With the default scope, every current English test passes unchanged. Hindi labels only add hits when `hi` is enabled.
 
 ## Public API
 
@@ -241,4 +241,4 @@ Each step is one pull request. The default output stays the same until step 3, w
 
 - Should a labelled address line, such as "Address:" or "पता:", redact the rest of the line? It would catch many Indian forms, but it also changes English output and needs a stop rule.
 - Should hosts be able to write region packs? That needs a safe format for value shapes and fits with the custom detection rules item.
-- Is `eng+hin` acceptable as the default once its size and scan time are measured? If not, the default languages become `['en']` and hosts add `hi`.
+- ~~Is `eng+hin` acceptable as the default once its size and scan time are measured?~~ Decided: default stays `['en']`; hosts add `hi`.
