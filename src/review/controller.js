@@ -10,6 +10,10 @@ import {
   SCAN_TYPES, PICTURE_SCAN_TYPES, loadScanPrefs, saveScanPrefs, defaultScanPrefs,
   normalizeScanPrefs, enabledTextTypes, enabledSteps, emailPhonePrefs, scanScopeText,
 } from '../prefs/scan.js';
+import {
+  OPTIONAL_LANGUAGES, loadLanguagePrefs, saveLanguagePrefs,
+  languagesFromPrefs, prefsFromLanguages,
+} from '../prefs/languages.js';
 
 const TAGS = {
   card: 'Credit card', ssn: 'SSN / ID', aadhaar: 'Aadhaar', pan: 'PAN', email: 'Email', phone: 'Phone', address: 'Address', account: 'Account no.',
@@ -49,16 +53,34 @@ export function attachController(host, initial = {}) {
     doc: null, page: 0, style: 'blur', strength: 0.65, catOn: {}, scan: loadScanPrefs(), scanning: false, run: 0, transcriptRedacted: true,
     actions: normalizeActions(undefined), sendAs: 'both',
     detector: defaultDetector,
+    languages: loadLanguagePrefs(),
+    regions: ['US', 'CA', 'GB', 'IN'],
   };
   let nextId = 1;
 
-  /** Rebuild the text/OCR detector from host languages and regions. */
-  function setScope({ languages, regions } = {}) {
-    const scope = {};
-    if (languages != null) scope.languages = languages;
-    if (regions != null) scope.regions = regions;
-    state.detector = Object.keys(scope).length ? createDetector(scope) : defaultDetector;
+  /** Compile the detector from the current language prefs and regions. */
+  function applyDetectorScope() {
+    state.detector = createDetector({
+      languages: languagesFromPrefs(state.languages),
+      regions: state.regions,
+    });
     import('../detect/ocr.js').then((m) => m.setOcrScope(state.detector)).catch(() => {});
+  }
+
+  /**
+   * Host override for languages/regions. A languages list also updates the
+   * Settings toggles and the local save so the screen matches the host.
+   */
+  function setScope({ languages, regions } = {}) {
+    if (regions != null) {
+      if (!Array.isArray(regions)) throw new TypeError('regions must be an array of region ids');
+      state.regions = regions;
+    }
+    if (languages != null) {
+      state.languages = saveLanguagePrefs(prefsFromLanguages(languages));
+      drawLangPrefs();
+    }
+    applyDetectorScope();
   }
 
   const isActive = (r) => state.catOn[r.type] !== false && r.on;
@@ -198,13 +220,6 @@ export function attachController(host, initial = {}) {
     $('pg-label').textContent = `Page ${state.page + 1} / ${n}`;
     $('pg-prev').disabled = state.page === 0;
     $('pg-next').disabled = state.page === n - 1;
-  }
-
-  /** Fold or open the scanner reading without touching the text already filled in. */
-  function setTranscriptOpen(open) {
-    $('transcript-panel').hidden = !open;
-    $('transcript-toggle').setAttribute('aria-expanded', String(open));
-    $('transcript-card').classList.toggle('open', open);
   }
 
   /** Boxes still on, one list per page. The transcript mask follows these, so the text matches the image. */
@@ -409,21 +424,35 @@ export function attachController(host, initial = {}) {
     }));
   }
 
-  /** Fill the folded transcript. Stays closed until the user opens it. */
+  /** Word/character counts for the reading shown below the text. */
+  function transcriptStats(text) {
+    const chars = [...text].length;
+    const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+    const bits = [
+      `${words} word${words === 1 ? '' : 's'}`,
+      `${chars} character${chars === 1 ? '' : 's'}`,
+    ];
+    if (state.doc?.pages.length > 1) bits.push(`${state.doc.pages.length} pages`);
+    return bits.join(' · ');
+  }
+
+  /** Fill the scrollable scanner reading and the stats under it. */
   function drawTranscript() {
     const pre = $('transcript-text');
     const empty = $('transcript-empty');
+    const stats = $('transcript-stats');
     const copy = $('btn-transcript-copy');
     if (!state.doc) {
       pre.textContent = '';
+      pre.hidden = true;
       empty.hidden = true;
+      stats.hidden = true;
+      stats.textContent = '';
       copy.disabled = true;
       copy.textContent = 'Copy text';
-      $('transcript-count').textContent = '';
       return;
     }
     const n = state.doc.pages.length;
-    $('transcript-label').textContent = 'What the scanner read';
     const view = transcriptView();
     pre.textContent = view.text;
     pre.hidden = !view.text;
@@ -431,11 +460,13 @@ export function attachController(host, initial = {}) {
     empty.hidden = !view.empty;
     copy.disabled = !view.text || view.pending;
     copy.textContent = n > 1 ? 'Copy all' : 'Copy text';
-    const lines = view.text ? view.text.split('\n').length : 0;
-    const bits = [];
-    if (n > 1) bits.push(`${n} pages`);
-    if (lines) bits.push(`${lines} line${lines === 1 ? '' : 's'}`);
-    $('transcript-count').textContent = bits.join(' · ');
+    if (view.text) {
+      stats.textContent = transcriptStats(view.text);
+      stats.hidden = false;
+    } else {
+      stats.textContent = '';
+      stats.hidden = true;
+    }
   }
 
   function refreshAll() { drawOverlay(); drawCategories(); drawTranscript(); syncActionButtons(); schedule(); }
@@ -596,7 +627,6 @@ export function attachController(host, initial = {}) {
       const doc = await loadFile(file, (m) => ($('dropzone').querySelector('.dz-title').textContent = m));
       if (runId !== state.run) return;
       doc.pages = doc.pages.map((canvas) => ({ canvas, regions: [], lines: [], ocr: null }));
-      setTranscriptOpen(false);
       state.transcriptRedacted = true;
       syncTranscriptRedact();
       state.doc = doc;
@@ -641,7 +671,6 @@ export function attachController(host, initial = {}) {
     $('file').value = '';
     $('dropzone').querySelector('.dz-title').textContent = DROP_TITLE;
     $('scanfx').hidden = true;
-    setTranscriptOpen(false);
     showError('');
     import('../detect/ocr.js').then((m) => m.disposeOcr()).catch(() => {});
   }
@@ -681,6 +710,52 @@ export function attachController(host, initial = {}) {
     for (const id of TEXT_TYPES) appendPrefSwitch(ul, id);
     appendPrefGroup(ul, 'Picture');
     for (const id of PICTURE_SCAN_TYPES) appendPrefSwitch(ul, id);
+    drawLangPrefs();
+  }
+
+  /** One language chip (English locked, optionals toggle). */
+  function appendLangChip(ul, { id, label, mark, detail, locked, on }) {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `lang-chip${on ? ' on' : ''}`;
+    btn.dataset.lang = id;
+    btn.setAttribute('role', 'switch');
+    btn.setAttribute('aria-checked', String(on));
+    if (locked) btn.setAttribute('aria-disabled', 'true');
+    if (detail) btn.title = detail;
+    btn.append(span('mark', mark), document.createTextNode(label));
+    li.append(btn);
+    ul.append(li);
+  }
+
+  /** Rebuild language chips on the drop screen and beside the field list. */
+  function drawLangPrefs() {
+    const lists = root.querySelectorAll('[data-lang-prefs]');
+    for (const ul of lists) {
+      ul.replaceChildren();
+      appendLangChip(ul, {
+        id: 'en', label: 'English', mark: 'A', locked: true, on: true,
+      });
+      for (const pack of OPTIONAL_LANGUAGES) {
+        appendLangChip(ul, {
+          id: pack.id,
+          label: pack.label,
+          mark: 'अ',
+          locked: false,
+          on: state.languages[pack.id] === true,
+        });
+      }
+    }
+  }
+
+  /** Toggle an optional language; rescan the open file so OCR matches. */
+  function toggleLanguage(id) {
+    if (!id || id === 'en') return;
+    state.languages = saveLanguagePrefs({ ...state.languages, [id]: state.languages[id] !== true });
+    drawLangPrefs();
+    applyDetectorScope();
+    if (state.doc) rescanCurrent();
   }
 
   /** Show rescan only while a file is open, and keep a single primary button. */
@@ -750,6 +825,11 @@ export function attachController(host, initial = {}) {
   });
   $('prefs').addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('cat')) { e.preventDefault(); e.target.click(); }
+  });
+  root.addEventListener('click', (e) => {
+    const chip = e.target.closest?.('.lang-chip[data-lang]');
+    if (!chip || !root.contains(chip) || chip.getAttribute('aria-disabled') === 'true') return;
+    toggleLanguage(chip.dataset.lang);
   });
 
   let dragDepth = 0;
@@ -900,9 +980,17 @@ export function attachController(host, initial = {}) {
 
   // The built-in Save button runs the same release path as a host action.
   $('btn-save').addEventListener('click', () => runAction(state.actions.find((a) => a.builtin) || downloadAction(), $('btn-save')));
-  $('transcript-toggle').addEventListener('click', () => {
-    setTranscriptOpen($('transcript-panel').hidden);
-  });
+
+  /** Show the thin transcript scrollbar only while the person is scrolling. */
+  {
+    const pre = $('transcript-text');
+    let hideTimer = 0;
+    pre.addEventListener('scroll', () => {
+      pre.classList.add('is-scrolling');
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => pre.classList.remove('is-scrolling'), 700);
+    }, { passive: true });
+  }
 
   /** Switch the reading between redacted (default) and the original words. */
   $('transcript-redact').addEventListener('click', () => {
@@ -911,7 +999,7 @@ export function attachController(host, initial = {}) {
     drawTranscript();
   });
 
-  /** Copy every page. Works while the panel is still folded, in whichever mode is showing. */
+  /** Copy every page from the preview, in whichever mode is showing. */
   $('btn-transcript-copy').addEventListener('click', async () => {
     if (!state.doc) return;
     const view = transcriptView();
@@ -922,7 +1010,7 @@ export function attachController(host, initial = {}) {
       toast(`${kind} transcript copied.`);
     } catch (err) {
       console.error(err);
-      toast('Your browser blocked clipboard access. Expand the transcript and select the text.', 4500);
+      toast('Your browser blocked clipboard access. Select the text in the reading instead.', 4500);
     }
   });
 
@@ -947,11 +1035,12 @@ export function attachController(host, initial = {}) {
 
   if (initial.style) setStyle(initial.style);
   if (initial.strength != null) setStrength(initial.strength);
-  if (initial.languages != null || initial.regions != null) {
-    setScope({ languages: initial.languages, regions: initial.regions });
-  } else {
-    setScope({});
+  if (initial.regions != null) state.regions = initial.regions;
+  if (initial.languages != null) {
+    state.languages = saveLanguagePrefs(prefsFromLanguages(initial.languages));
   }
+  applyDetectorScope();
+  drawLangPrefs();
   setActions(initial.actions);
   setScreen('drop');
 
@@ -967,7 +1056,10 @@ export function attachController(host, initial = {}) {
     getActions: () => state.actions,
     getStyle: () => state.style,
     getStrength: () => state.strength,
-    getScope: () => ({ ...state.detector.scope }),
+    getScope: () => ({
+      languages: languagesFromPrefs(state.languages),
+      regions: [...state.regions],
+    }),
     /** Release page listeners. The element calls this when it leaves the document. */
     dispose() {
       cancelAnimationFrame(rafId);

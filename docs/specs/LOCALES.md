@@ -11,7 +11,7 @@ Product requirements stay in [REQUIREMENTS.md](REQUIREMENTS.md). The shape of th
 - A host chooses which countries and languages a scan covers.
 - Adding a language with spaces between words, written left to right, needs a pack file, fixtures, and nothing else.
 - The default output for current callers does not lose a single hit.
-- Hindi documents are read and checked by default.
+- Hindi documents are covered when `hi` is opted in (host scope or Settings). Default stays English-only.
 - A scan that cannot cover the document's language says so. It does not fail silently.
 
 ## Non-goals
@@ -19,7 +19,7 @@ Product requirements stay in [REQUIREMENTS.md](REQUIREMENTS.md). The shape of th
 - Names, in any language. They stay undetected, as today.
 - Scripts without spaces between words (Chinese, Japanese, Thai). They need a tokenizer, which is later engine work.
 - Right-to-left scripts (Arabic, Urdu). Box mapping in `rectForRange` assumes left to right.
-- Guessing the document language. The host chooses the scope.
+- Guessing the document language. The host or the person chooses the scope in Settings; the tool does not infer it.
 - Translating the review screen. Its wording stays English.
 - Host-written region packs. Those carry value patterns and belong with the "custom detection rules" roadmap item.
 

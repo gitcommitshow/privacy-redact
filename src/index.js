@@ -13,4 +13,8 @@ export {
 export {
   SCAN_TYPES, defaultScanPrefs, normalizeScanPrefs, enabledTextTypes, enabledSteps,
 } from './prefs/scan.js';
+export {
+  OPTIONAL_LANGUAGES, defaultLanguagePrefs, normalizeLanguagePrefs,
+  languagesFromPrefs, prefsFromLanguages,
+} from './prefs/languages.js';
 export { summarizeTags } from './io/metadata.js';
