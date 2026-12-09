@@ -55,11 +55,12 @@ These describe the browser harness as it works today.
 - ✅ Save a new file from those pixels. PNG for lossless images, JPG when chosen, and a flattened PDF for PDF input.
 - ✅ Do not copy EXIF, GPS, XMP, IPTC, ICC, thumbnails, or PDF info into the output.
 - ✅ Re-open the output and report whether metadata is still present.
-- ✅ Copy to clipboard writes the redacted PNG only, and only when the user asks.
-- ✅ The download name is the original name plus `-redacted`.
+- ✅ The download name is the original name plus `-redacted`. Save and the stage download icon both write that file.
+- ✅ Copy redacted text copies the redacted reading (edits included). Copy stays off until every page has been read.
 - ✅ Show the words the scanner read for the whole document in a scrollable reading, with word and character counts under the text.
 - ✅ That reading is redacted by default. The covered words are the ones under a box that is still on, including boxes drawn by hand, faces, and barcodes. A box that is turned off shows its words. A switch shows the original words.
-- ✅ One click copies every page of whichever reading is showing. Copy stays off until every page has been read. A document of more than one page keeps its page numbers in that text.
+- ✅ The redacted reading is editable, so leftover words after a manual box can be removed before copy or save. An edit is dropped when the auto-masked text changes. The original reading stays read-only. Copy and `result.transcript` use the edited redacted text.
+- ✅ One click copies every page of whichever reading is showing. A document of more than one page keeps its page numbers in that text.
 
 ### Privacy of the browser app
 

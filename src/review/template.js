@@ -55,7 +55,12 @@ export const reviewTemplate = `
         <button id="pg-next" class="btn ghost sm" aria-label="Next page">›</button>
       </div>
       <div class="hint" id="stage-hint">Click a box to toggle it · drag on the image to hide anything else</div>
-      <button id="btn-peek" class="btn ghost sm" title="Hold to see the original">👁 Hold to compare</button>
+      <div class="stage-tools">
+        <button id="btn-peek" class="btn ghost sm" title="Hold to see the original">👁 Hold to compare</button>
+        <button id="btn-download" class="btn ghost sm icon-btn" type="button" title="Download redacted file" aria-label="Download redacted file" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>
+        </button>
+      </div>
     </div>
   </div>
 
@@ -74,12 +79,19 @@ export const reviewTemplate = `
         <h2 id="transcript-label">What the scanner read</h2>
       </div>
       <div class="transcript-actions">
-        <button type="button" id="transcript-redact" class="transcript-redact on" role="switch" aria-checked="true" title="Hide the words the scanner would cover">Redacted</button>
-        <button id="btn-transcript-copy" class="btn ghost sm" type="button" disabled>Copy text</button>
+        <button type="button" id="transcript-redact" class="icon-btn transcript-redact on" role="switch" aria-checked="true" aria-label="Show original text" title="Showing redacted text you can edit. Click for the original words.">
+          <svg class="ic-when-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M8 9h8M8 12h5"/><path d="M3 7l18 10"/></svg>
+          <svg class="ic-when-off" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.5"/></svg>
+        </button>
       </div>
       <p id="transcript-empty" class="fine" hidden></p>
-      <pre id="transcript-text" hidden></pre>
-      <p id="transcript-stats" class="fine transcript-stats" hidden></p>
+      <textarea id="transcript-text" hidden readonly aria-labelledby="transcript-label" spellcheck="false"></textarea>
+      <div id="transcript-foot" class="transcript-foot" hidden>
+        <p id="transcript-stats" class="fine transcript-stats"></p>
+        <button id="btn-transcript-copy" class="icon-btn" type="button" disabled aria-label="Copy transcript" title="Copy transcript">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg>
+        </button>
+      </div>
     </div>
 
     <div class="card">
@@ -115,7 +127,7 @@ export const reviewTemplate = `
       </div>
       <div id="actions" class="actions-list" part="actions">
         <button id="btn-save" class="btn primary big" data-action-id="download">Save sanitized file</button>
-        <button id="btn-copy" class="btn ghost wide">Copy to clipboard</button>
+        <button id="btn-copy" class="btn ghost wide" type="button">Copy redacted text</button>
       </div>
       <div id="save-note" class="save-note" hidden></div>
       <p class="fine">Auto-detection is good, not perfect. Give the preview a quick look before you share.</p>
