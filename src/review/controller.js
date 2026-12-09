@@ -6,6 +6,7 @@ import { CATEGORIES, TEXT_TYPES, createDetector, defaultDetector } from '../dete
 import { regionsFromLines, maskHint, documentTranscript } from '../detect/textRegions.js';
 import { renderRedactions } from '../render/effects.js';
 import { normalizeActions, downloadAction } from './actions.js';
+import { resolveTranscriptEdit } from './transcriptEdit.js';
 import {
   SCAN_TYPES, PICTURE_SCAN_TYPES, loadScanPrefs, saveScanPrefs, defaultScanPrefs,
   normalizeScanPrefs, enabledTextTypes, enabledSteps, emailPhonePrefs, scanScopeText,
@@ -51,6 +52,10 @@ export function attachController(host, initial = {}) {
 
   const state = {
     doc: null, page: 0, style: 'blur', strength: 0.65, catOn: {}, scan: loadScanPrefs(), scanning: false, run: 0, transcriptRedacted: true,
+    /** Person edits to the redacted reading, or null when the auto-masked text is used. */
+    transcriptEdit: null,
+    /** Last auto-masked reading synced into the panel; used to drop a stale edit. */
+    transcriptBase: null,
     actions: normalizeActions(undefined), sendAs: 'both',
     detector: defaultDetector,
     languages: loadLanguagePrefs(),
@@ -227,46 +232,63 @@ export function attachController(host, initial = {}) {
     return state.doc.pages.map((p) => activeRegions(p));
   }
 
-  /** Keep the Redacted switch in step with the reading that will be copied. */
+  /** Keep the redacted/original switch icon in step with the reading. */
   function syncTranscriptRedact() {
     const on = state.transcriptRedacted !== false;
     const btn = $('transcript-redact');
     btn.setAttribute('aria-checked', String(on));
     btn.classList.toggle('on', on);
+    btn.setAttribute('aria-label', on ? 'Show original text' : 'Show redacted text');
     btn.title = on
-      ? 'Showing redacted text. Click for the original words.'
+      ? 'Showing redacted text you can edit. Click for the original words.'
       : 'Showing the original words. Click to redact.';
+  }
+
+  /** Auto-masked reading for the boxes still on. */
+  function computedRedactedTranscript() {
+    return documentTranscript(
+      state.doc.pages.map((p) => (p.ocr === 'done' ? p.lines : [])),
+      { redact: true, boxes: activeBoxesByPage() },
+    );
   }
 
   /**
    * The whole document, redacted or original.
    * Copy stays off until every page has been read, so a paste is never a partial file.
+   * Redacted mode prefers a person edit until the auto-masked text changes.
    */
   function transcriptView() {
     const pages = state.doc.pages;
     const textOn = enabledSteps(state.scan).includes('ocr');
     if (!textOn && pages.every((p) => !p.ocr)) {
-      return { text: '', empty: 'Text reading is off. Choose fields in Settings, then rescan.', pending: false };
+      return { text: '', empty: 'Text reading is off. Choose fields in Settings, then rescan.', pending: false, editable: false };
     }
     const pending = textOn && pages.some((p) => !p.ocr);
     const failed = pages.some((p) => p.ocr === 'fail');
-    const text = documentTranscript(
-      pages.map((p) => (p.ocr === 'done' ? p.lines : [])),
-      { redact: state.transcriptRedacted !== false, boxes: activeBoxesByPage() },
-    );
-    if (pending && !text) return { text: '', empty: 'Reading the document…', pending: true };
-    if (!text && failed) return { text: '', empty: 'Text reading failed.', pending: false };
-    if (!text) return { text: '', empty: 'The scanner did not read any words.', pending: false };
-    if (pending) return { text, empty: 'Copy waits until every page has been read.', pending: true };
-    return { text, empty: '', pending: false };
+    const redacted = state.transcriptRedacted !== false;
+    let text = redacted
+      ? computedRedactedTranscript()
+      : documentTranscript(pages.map((p) => (p.ocr === 'done' ? p.lines : [])), { redact: false });
+    if (redacted) {
+      const resolved = resolveTranscriptEdit(text, state.transcriptEdit, state.transcriptBase);
+      state.transcriptEdit = resolved.edit;
+      state.transcriptBase = resolved.base;
+      text = resolved.text;
+    }
+    if (pending && !text) return { text: '', empty: 'Reading the document…', pending: true, editable: false };
+    if (!text && failed) return { text: '', empty: 'Text reading failed.', pending: false, editable: false };
+    if (!text) return { text: '', empty: 'The scanner did not read any words.', pending: false, editable: false };
+    if (pending) return { text, empty: 'Copy waits until every page has been read.', pending: true, editable: false };
+    return { text, empty: '', pending: false, editable: redacted };
   }
 
-  /** Redacted reading for the host. Follows the boxes still on, not the on-screen original switch. */
+  /** Redacted reading for the host. Uses a person edit when present; otherwise follows the boxes. */
   function redactedTranscript() {
-    return documentTranscript(
-      state.doc.pages.map((p) => (p.ocr === 'done' ? p.lines : [])),
-      { redact: true, boxes: activeBoxesByPage() },
-    );
+    const computed = computedRedactedTranscript();
+    const resolved = resolveTranscriptEdit(computed, state.transcriptEdit, state.transcriptBase);
+    state.transcriptEdit = resolved.edit;
+    state.transcriptBase = resolved.base;
+    return resolved.text;
   }
 
   /** Text is still being read on at least one page, so the transcript cannot be released yet. */
@@ -328,13 +350,22 @@ export function attachController(host, initial = {}) {
     return !action.choose && action.outputs.includes('text') && textPending();
   }
 
-  /** Enable or disable the release buttons, Copy, and the Send as choice from the current scan state. */
+  /** True when the redacted transcript is ready to copy (every page read, some words or an edit). */
+  function redactedTextReady() {
+    if (!state.doc || state.scanning || textPending()) return false;
+    if (state.transcriptEdit) return true;
+    return state.doc.pages.some((p) => p.ocr === 'done' && p.lines?.length);
+  }
+
+  /** Enable or disable the release buttons, Copy redacted text, stage download, and Send as. */
   function syncActionButtons() {
     for (const action of state.actions) {
       const node = root.querySelector(`[data-action-id="${action.id}"]`);
       if (node) node.disabled = actionBlocked(action);
     }
-    $('btn-copy').disabled = !state.doc || state.scanning;
+    const download = state.actions.find((a) => a.builtin) || downloadAction();
+    $('btn-download').disabled = actionBlocked(download);
+    $('btn-copy').disabled = !redactedTextReady();
     $('send-as-file').textContent = state.doc?.kind === 'pdf' ? 'PDF' : 'Image';
     const pending = textPending();
     for (const btn of root.querySelectorAll('#send-as [data-send]')) {
@@ -383,7 +414,11 @@ export function attachController(host, initial = {}) {
       return;
     }
     const idle = action.label;
-    btn.disabled = true; btn.textContent = action.busyLabel;
+    // Icon buttons keep their SVG; only text labels swap to the busy wording.
+    const iconOnly = btn.classList.contains('icon-btn');
+    btn.disabled = true;
+    if (iconOnly) btn.setAttribute('aria-busy', 'true');
+    else btn.textContent = action.busyLabel;
     try {
       const ex = await import('../io/exporter.js');
       const opts = { style: state.style, strength: state.strength };
@@ -398,7 +433,13 @@ export function attachController(host, initial = {}) {
         Object.assign(detail, { file: res.blob, filename: name, clean: res.clean });
         if (action.download) showSaveNote(name, res.clean, pagesIn);
       }
-      if (outputs.includes('text')) detail.transcript = redactedTranscript();
+      if (outputs.includes('text')) {
+        const field = $('transcript-text');
+        if (state.transcriptRedacted !== false && !field.readOnly) {
+          state.transcriptEdit = field.value;
+        }
+        detail.transcript = redactedTranscript();
+      }
       emit('result', detail);
       if (!action.download) toast(`Released ${outputs.map((o) => (o === 'file' ? 'the file' : 'the text')).join(' and ')}.`);
     } catch (err) {
@@ -406,7 +447,8 @@ export function attachController(host, initial = {}) {
       const note = $('save-note');
       note.className = 'save-note bad'; note.textContent = `Export failed: ${err.message}`; note.hidden = false;
     } finally {
-      btn.textContent = idle;
+      if (iconOnly) btn.removeAttribute('aria-busy');
+      else btn.textContent = idle;
       syncActionButtons();
     }
   }
@@ -436,36 +478,44 @@ export function attachController(host, initial = {}) {
     return bits.join(' · ');
   }
 
-  /** Fill the scrollable scanner reading and the stats under it. */
+  /** Fill the scrollable scanner reading and the stats under it. Redacted text is editable. */
   function drawTranscript() {
-    const pre = $('transcript-text');
+    const field = $('transcript-text');
     const empty = $('transcript-empty');
+    const foot = $('transcript-foot');
     const stats = $('transcript-stats');
     const copy = $('btn-transcript-copy');
     if (!state.doc) {
-      pre.textContent = '';
-      pre.hidden = true;
+      field.value = '';
+      field.readOnly = true;
+      field.hidden = true;
+      field.removeAttribute('title');
       empty.hidden = true;
-      stats.hidden = true;
+      foot.hidden = true;
       stats.textContent = '';
       copy.disabled = true;
-      copy.textContent = 'Copy text';
       return;
     }
-    const n = state.doc.pages.length;
     const view = transcriptView();
-    pre.textContent = view.text;
-    pre.hidden = !view.text;
+    const focused = root.activeElement === field;
+    // Keep the caret while the person is typing; refresh when they leave or when boxes change.
+    if (!(focused && view.editable)) field.value = view.text;
+    field.readOnly = !view.editable;
+    field.hidden = !view.text;
+    field.title = view.editable
+      ? 'Edit to cover leftover words before you copy or save.'
+      : '';
     empty.textContent = view.empty;
     empty.hidden = !view.empty;
     copy.disabled = !view.text || view.pending;
-    copy.textContent = n > 1 ? 'Copy all' : 'Copy text';
+    copy.title = state.doc.pages.length > 1 ? 'Copy all pages' : 'Copy transcript';
+    copy.setAttribute('aria-label', copy.title);
     if (view.text) {
-      stats.textContent = transcriptStats(view.text);
-      stats.hidden = false;
+      stats.textContent = transcriptStats(focused && view.editable ? field.value : view.text);
+      foot.hidden = false;
     } else {
       stats.textContent = '';
-      stats.hidden = true;
+      foot.hidden = true;
     }
   }
 
@@ -628,6 +678,8 @@ export function attachController(host, initial = {}) {
       if (runId !== state.run) return;
       doc.pages = doc.pages.map((canvas) => ({ canvas, regions: [], lines: [], ocr: null }));
       state.transcriptRedacted = true;
+      state.transcriptEdit = null;
+      state.transcriptBase = null;
       syncTranscriptRedact();
       state.doc = doc;
       state.page = 0;
@@ -642,7 +694,6 @@ export function attachController(host, initial = {}) {
         : [['png', 'PNG (lossless)'], ['jpeg', 'JPG (smaller)']];
       for (const [v, l] of opts) fmt.append(new Option(l, v));
       fmt.value = doc.kind === 'pdf' ? 'pdf' : (/\.jpe?g$/i.test(doc.name) ? 'jpeg' : 'png');
-      $('btn-copy').hidden = doc.kind === 'pdf';
       $('save-note').hidden = true;
 
       drawMeta();
@@ -665,6 +716,8 @@ export function attachController(host, initial = {}) {
     state.run++;
     state.doc = null;
     state.scanning = false;
+    state.transcriptEdit = null;
+    state.transcriptBase = null;
     syncActionButtons();
     setScan('');
     setScreen('drop');
@@ -672,6 +725,7 @@ export function attachController(host, initial = {}) {
     $('dropzone').querySelector('.dz-title').textContent = DROP_TITLE;
     $('scanfx').hidden = true;
     showError('');
+    drawTranscript();
     import('../detect/ocr.js').then((m) => m.disposeOcr()).catch(() => {});
   }
 
@@ -983,25 +1037,43 @@ export function attachController(host, initial = {}) {
 
   /** Show the thin transcript scrollbar only while the person is scrolling. */
   {
-    const pre = $('transcript-text');
+    const field = $('transcript-text');
     let hideTimer = 0;
-    pre.addEventListener('scroll', () => {
-      pre.classList.add('is-scrolling');
+    field.addEventListener('scroll', () => {
+      field.classList.add('is-scrolling');
       clearTimeout(hideTimer);
-      hideTimer = setTimeout(() => pre.classList.remove('is-scrolling'), 700);
+      hideTimer = setTimeout(() => field.classList.remove('is-scrolling'), 700);
     }, { passive: true });
+    /** Keep Copy / Save on the words the person just typed. */
+    field.addEventListener('input', () => {
+      if (!state.doc || state.transcriptRedacted === false || field.readOnly) return;
+      state.transcriptEdit = field.value;
+      const stats = $('transcript-stats');
+      const foot = $('transcript-foot');
+      stats.textContent = transcriptStats(field.value);
+      foot.hidden = false;
+      syncActionButtons();
+    });
   }
 
   /** Switch the reading between redacted (default) and the original words. */
   $('transcript-redact').addEventListener('click', () => {
+    const field = $('transcript-text');
+    if (state.transcriptRedacted !== false && !field.readOnly) {
+      state.transcriptEdit = field.value;
+    }
     state.transcriptRedacted = !state.transcriptRedacted;
     syncTranscriptRedact();
     drawTranscript();
   });
 
-  /** Copy every page from the preview, in whichever mode is showing. */
+  /** Copy the reading currently showing (redacted with edits, or original). */
   $('btn-transcript-copy').addEventListener('click', async () => {
     if (!state.doc) return;
+    const field = $('transcript-text');
+    if (state.transcriptRedacted !== false && !field.readOnly) {
+      state.transcriptEdit = field.value;
+    }
     const view = transcriptView();
     if (!view.text || view.pending) return;
     const kind = state.transcriptRedacted !== false ? 'Redacted' : 'Original';
@@ -1014,16 +1086,26 @@ export function attachController(host, initial = {}) {
     }
   });
 
+  // Stage download uses the same release path as Save.
+  $('btn-download').addEventListener('click', () => {
+    runAction(state.actions.find((a) => a.builtin) || downloadAction(), $('btn-download'));
+  });
+
+  /** Copy the redacted reading (edits included), not the original switch state. */
   $('btn-copy').addEventListener('click', async () => {
-    if (!state.doc || state.scanning) return;
+    if (!redactedTextReady()) return;
+    const field = $('transcript-text');
+    if (state.transcriptRedacted !== false && !field.readOnly) {
+      state.transcriptEdit = field.value;
+    }
+    const text = redactedTranscript();
+    if (!text) return;
     try {
-      const ex = await import('../io/exporter.js');
-      const res = await ex.exportImage({ canvas: cur().canvas, regions: activeRegions(cur()) }, { style: state.style, strength: state.strength, format: 'png' });
-      await ex.copyImage(res.blob);
-      toast('Copied. Paste it into the destination.');
+      await navigator.clipboard.writeText(text);
+      toast('Redacted text copied.');
     } catch (err) {
       console.error(err);
-      toast('Your browser blocked clipboard access – use Save instead.', 4500);
+      toast('Your browser blocked clipboard access. Select the text in the reading instead.', 4500);
     }
   });
 

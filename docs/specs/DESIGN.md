@@ -151,7 +151,7 @@ The element owns one document at a time: the open pages, the current page, and w
 
 The working flow is the current one. The person drops a file or the host passes one in. The element decodes it, scans it, and shows the preview. The scan will miss some private content, so the preview is a draft for the person to finish.
 
-The person can turn any box off, turn a whole category off, and drag a new box over anything still visible. They can hold to compare with the original, change style and strength, and open the transcript. The transcript stays redacted unless they switch it. Save writes the boxes that are still on. Those controls, and the words on them, belong to the element. A host does not hide them, replace them, or restyle the flow.
+The person can turn any box off, turn a whole category off, and drag a new box over anything still visible. They can hold to compare with the original, change style and strength, and open the transcript. The transcript stays redacted unless they switch it. The redacted reading is editable so leftover words after a manual box can be removed; Copy and `onResult` use that edited text. Save writes the boxes that are still on. Those controls, and the words on them, belong to the element. A host does not hide them, replace them, or restyle the flow.
 
 Save is the confirmation. Until that click, the document stays in the element. A host sends it to an AI or to another person only from `onResult`.
 

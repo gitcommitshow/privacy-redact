@@ -8,11 +8,11 @@ Product requirements stay in [REQUIREMENTS.md](REQUIREMENTS.md). The shape of th
 
 ## What exists today
 
-- `src/review/template.js` hard-codes the export card: a format select, `#btn-save` labelled "Save sanitized file", `#btn-copy` labelled "Copy to clipboard", a save note, and a warning line.
+- `src/review/template.js` hard-codes the export card: a format select, `#btn-save` labelled "Save sanitized file", `#btn-copy` labelled "Copy redacted text", a save note, and a warning line.
 - On Save, `src/review/controller.js` paints the boxes that are on, checks metadata, calls `download()`, shows the save note, and emits `result` with `{ file, filename, findings, clean, truncated, transcript }`.
 - Every save downloads a file, even when the host only wants the blob for a chat message.
 - `result` always carries both the file and the transcript. The host cannot ask the person which one to send, and the person cannot see what will leave.
-- Copy to clipboard writes the current page as PNG. It does not fire `result`, so the host never learns that something left the page.
+- Copy redacted text copies the redacted reading. It does not fire `result`.
 - The colors are CSS custom properties on `:host` in `src/review/review.css`. A host rule such as `privacy-redact-review { --accent: #2563eb }` already wins over them, because document styles beat `:host` rules. That is not documented, so it is not a supported API yet. There are no `::part` names.
 - The redacted transcript is masked by the text rules for the categories that are still on. Boxes the person drew by hand, faces, and barcodes do not mask any text, and a single detected box that the person turned off stays masked in the text. So the text the host receives can contain a name that the person hid by hand in the image. A text-only release would make that gap the whole output, so it is fixed first (see "Text follows the boxes").
 
@@ -24,7 +24,7 @@ Product requirements stay in [REQUIREMENTS.md](REQUIREMENTS.md). The shape of th
 | LLM chat, send right away | "Send" | Often only the text, which costs fewer tokens and works with text-only models |
 | Support ticket or form upload | "Upload" | The file only |
 | Notes or document editor | "Insert text" | The text only |
-| Standalone tool (the harness) | "Save sanitized file", "Copy to clipboard" | Download, as today |
+| Standalone tool (the harness) | "Save sanitized file", "Copy redacted text" | Download, as today |
 | Modal in any of the above | "Cancel" | Nothing |
 | App with its own composer button | The host's button, outside the element | Whatever the host asks for |
 
