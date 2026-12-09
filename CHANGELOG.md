@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/gitcommitshow/privacy-redact/compare/v1.2.0...v1.3.0) (2026-12-09)
+
+
+### Features
+
+* make redacted transcript editable and prioritize text copy ([#37](https://github.com/gitcommitshow/privacy-redact/issues/37)) ([6a81faf](https://github.com/gitcommitshow/privacy-redact/commit/6a81faf755b94e03e68a0657740ac589d96c31c6))
+
 ## [1.2.0](https://github.com/gitcommitshow/privacy-redact/compare/v1.1.0...v1.2.0) (2026-12-05)
 
 
